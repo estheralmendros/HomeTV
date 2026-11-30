@@ -33,6 +33,7 @@ export const adminRoutes: RouteObject[] = [
         path: 'profiles',
         lazy: lazyRoute(() => import('@/features/admin/ProfilesAdminPage'), (m) => m.ProfilesAdminPage),
       },
+      { path: 'sessions', lazy: lazyRoute(() => import('@/features/admin/SessionsPage'), (m) => m.SessionsPage) },
     ],
   },
 ];
