@@ -1,6 +1,7 @@
 package com.hometv.tv.playback
 
 import androidx.annotation.OptIn
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -40,7 +41,8 @@ class ExoPlayerController(private val player: ExoPlayer) : PlayerController {
     private var checkPending = false
     private var lastLoad: LoadRecord? = null
 
-    private val playerListener = object : Player.Listener {
+    @VisibleForTesting
+    internal val playerListener = object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
             if (tracks.groups.isEmpty()) return
             val changed = applySelection(tracks)
@@ -52,6 +54,10 @@ class ExoPlayerController(private val player: ExoPlayer) : PlayerController {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             listener?.onStateChanged(stateOf(playbackState))
+        }
+
+        override fun onRenderedFirstFrame() {
+            listener?.onRenderedFirstFrame()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {

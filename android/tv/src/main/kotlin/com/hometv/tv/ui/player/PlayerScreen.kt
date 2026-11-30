@@ -12,10 +12,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -64,6 +66,8 @@ fun PlayerScreen(vm: PlayerViewModel, onExit: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val exit by rememberUpdatedState(onExit)
     LaunchedEffect(vm) { vm.effects.collect { if (it == PlayerEffect.Exit) exit() } }
+    val vmProbe = LocalPlayerProbe.current
+    SideEffect { vmProbe(vm) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, vm) {
         val observer = LifecycleEventObserver { _, event ->
@@ -94,7 +98,7 @@ fun PlayerScreen(vm: PlayerViewModel, onExit: () -> Unit) {
     var overlayClearance by remember { mutableFloatStateOf(0f) }
     val onClearance: (Float) -> Unit = remember { { overlayClearance = it } }
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("player")) {
-        VideoSurface(vm.playerController, engine = state.engine, keepScreenOn = state.keepScreenOn, look = state.subtitleLook, overlayClearance = overlayClearance)
+        VideoSurface(vm.playerController, engine = state.engine, keepScreenOn = state.keepScreenOn, look = state.subtitleLook, overlayClearance = overlayClearance, onSurface = vm::onVideoSurface)
         when (val screen = state.screen) {
             is PlayerScreenUi.Loading -> PreparingView(state.title, screen, onCancel = vm::onCancelLoading)
             PlayerScreenUi.Video -> PlayerOverlay(state, vm, onClearance = onClearance)
@@ -162,6 +166,9 @@ internal fun handlePlayerKey(vm: PlayerViewModel, state: PlayerUiState, event: K
 }
 
 private val SEEK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+
+/** Test seam: the Player screen's ViewModel, offered after each composition. Production never provides it. */
+internal val LocalPlayerProbe = staticCompositionLocalOf<(PlayerViewModel) -> Unit> { {} }
 
 /** Item load / "Preparando el vídeo… quedan unos N min" with [Cancelar] (503 `preparing`). */
 @Composable

@@ -24,12 +24,26 @@ Module graph (no module depends on an app): `:core` <- `:playback` <- `:shared` 
   FR-3..FR-5a; its test reads `shared/track-choice-cases.json` through the `hometv.trackChoiceCases` system property),
   `SubtitleStyles.kt` (style enums, `SubtitleLook`, `SubtitleStyleEditor`), `ClientCapsBuilder`, `VersionSelector`,
   `VersionNames` (a version is shown by its file name without extension, the web's `versionName` rule; null when blank),
-  `TieredVersions` (Exo-first version choice), `EngineSelector` (EXO unless libVLC is available and forced, or the file
-  has a codec outside the Exo caps or already failed on Exo; never chosen by container), `TrackRules`,
-  `PlaybackErrorMapper` (incl. the fall back to VLC), `PlaybackPlanner`, `SeekAccumulator`, `ProgressReporter`, the
-  `PlayerController` interface (no Media3 types in `core`).
+  `TieredVersions` (three tiers `exo` → `convert` → `any`: direct Exo, server conversion, libVLC-only;
+  `VersionCaps(exo, convert, any)`),
+  `CodecProfiles` + `ClientCapsBuilder.requiredProfiles` (a modern codec is claimed for a file only if a hardware decoder
+  reports a profile it needs, with or without a known size; `VideoDecoder.profiles` empty = reports none = satisfies
+  anything; bit depth above 10 never),
+  `EngineSelector` (`isConversionOnly`: a hevc/vp9/av1 file the hardware does not claim, while the caps still claim
+  `h264`, goes to EXO so the server converts, never to libVLC software decode; an h264 file is never conversion-only
+  (the server converts only to a claimed h264); `convertCapsForFile` is for the version choice only, never sent; EXO
+  unless libVLC is available and forced, or the file has a codec outside the Exo caps or already failed on Exo; never
+  chosen by container; `noFirstFrame` → EXO only while `exoFailed` is false), `TrackRules`,
+  `PlaybackErrorMapper` (incl. the fall back to VLC, never for a conversion-only file except `video_codec_unsupported`;
+  a video decoder failure on hevc/vp9/av1 retries excluding it so the server converts, h264 goes to libVLC at once;
+  `transcode_busy` and HLS 410 `session_stopped` have their own screens; `forNoFirstFrame` -> `RetryWithoutFirstFrame`),
+  `FirstFrameWatchdog` (counts READY + playing ticks until `onRenderedFirstFrame`, 5 s, fires once per `reset`;
+  `pause()` when the ticks stop, so the gap is never counted), `PlaybackPlanner` (`Play.videoAction`),
+  `SeekAccumulator`, `ProgressReporter`, the `PlayerController` interface (no Media3 types in `core`).
 - `util/`: `ServerUrl`, `Format` (es-ES numbers and dates), `Stars`, `relativeTime`, `LanguageNames`.
-- `src/testFixtures`: `FakeHomeTvApi`, `TestServer` (MockWebServer routing), `F` media files.
+- `src/testFixtures`: `FakeHomeTvApi` (`playbackAnswer` scripts `POST .../playback`), `TestServer` (MockWebServer routing;
+  its token expires 30 days from now), `F` media files (`F.AV1_10BIT`, `F.HEVC_MAIN10`, `F.H264_HIGH10`,
+  `F.convertedHls()` = a `video_action = "h264"` answer).
 
 ### `playback/` (Android library, `com.hometv.tv.playback`)
 
@@ -40,13 +54,16 @@ The engines and nothing UI-specific beyond the video surface:
   `java.lang.reflect.Proxy`, so `Player$Listener` is kept in `consumer-rules.pro`), `ExoSubtitleStyle` (pure caption
   spec, never the device caption settings), `ExoTrackMapper`, `SubtitleFileCache`.
 - libVLC: `LibVlcProvider` (lazy, option-keyed instance on the main thread; a first-creation failure makes VLC
-  unavailable for good), `VlcPlayerPort`/`LibVlcPort` (the only pass-through to `MediaPlayer`/`Media`), pure
+  unavailable for good), `VlcPlayerPort`/`LibVlcPort` (the only pass-through to `MediaPlayer`/`Media`;
+  `VlcEvent.Vout(count > 0)` = first frame), pure
   `VlcOptions`/`VlcUrls`/`VlcTrackMapper`/`VlcEventMapper`, `VlcPlayerController` (the subtitle look is baked into the
   LibVLC options, so a look change rebuilds the port and reopens at the same position; opens only once a layout is
   attached; stale events are dropped by generation). **libVLC types live only in this module** (`LibVlcPort`,
   `AndroidPlayback`, `VideoSurface`).
 - `AndroidPlayback.create(app, token, log, displayHeightPx)`: the one construction of the controllers and
-  `VlcAvailability`; `CodecSource`/`AndroidCodecInventory`; `VideoSurface` (the Exo/VLC video composables);
+  `VlcAvailability`; `CodecSource`/`AndroidCodecInventory` (scanned once per process; fills `VideoDecoder.profiles` from
+  `profileLevels`); `VideoSurface` (the Exo/VLC video composables; `onSurface(engine, bound)` reports each bind and
+  each dispose, the player's `onVideoSurface`);
   media session for both engines (`ControllerSessionPlayer` + `PlayerMediaSession`).
 - `consumer-rules.pro`: the libVLC (`org.videolan.libvlc.**`, JNI) and `Player$Listener` R8 keeps, applied to every app.
   `res/raw/third_party_notices.txt`: the libVLC LGPL notice (`legal/ThirdPartyNoticesTest` checks it against the
@@ -60,7 +77,11 @@ The engines and nothing UI-specific beyond the video surface:
   untouched by sign-out), `DataStoreSessionStore`, `HomeCache`, `HomeRefresh`/`DetailRefresh`, `PlayerLaunches`.
 - Every `*ViewModel` (home, browse, search, watchlist, activity, person, profiles, setup, settings, detail, player) and
   their state: `PlayerViewModel` (the session state machine: engine choice and VLC fallback, remembered track
-  choices, the subtitle style dialog), `RatingEditor`, `HlsSessionOwner`, `DetailRatings`, `DetailWatchlistToggle`
+  choices, the subtitle style dialog; the first-frame watchdog is fed by the position ticker (stopping it pauses the
+  watchdog) and counts only while Playing with a bound surface (`onVideoSurface(engine, bound)`, called through
+  `VideoSurface`'s `onSurface`; an unbound report of an engine other than the one that bound last is stale and
+  ignored); a keep-alive 410 (`KeepAliveResult.STOPPED`) while Paused shows the stopped screen and finishes the
+  session (final PUT, no DELETE), while Countdown/EndedResolving just drops the session), `RatingEditor`, `HlsSessionOwner`, `DetailRatings`, `DetailWatchlistToggle`
   (optimistic writes, rollback, a refetch while writing keeps the shown value). They carry focus hints
   (`GridFocus`, `FocusTarget`) as plain data; no tv-material or focus API. `SettingsPolicy` (`TV` today: Cambiar
   servidor and Forzar VLC for admins only, server change behind the admin PIN; `PERSONAL` reserved for a phone).
@@ -127,7 +148,9 @@ shared string imports `com.hometv.tv.shared.R`, aliased `SharedR` in files that 
 - `tv/src/sharedTest`: Compose focus, navigation and layout-fit tests on Robolectric through `UiTestBase` (`press`,
   `back`, `assertFocused`, `assertFullyVisible`/`assertInsideSafeArea`) and `testContainer(...)` (builds the TV
   `AppContainer` over a `ScriptedApi`). Dialog nodes live in the dialog window: check them against the dialog's tag, not
-  the screen. Also compiled into `androidTest`.
+  the screen. `playerViewModel`, `surfaceBindings` and `exoCaption` read the Player screen through its test probes
+  (`LocalPlayerProbe` in `PlayerScreen`; `LocalVideoSurfaceProbe`/`LocalExoCaptionProbe` in `:playback`). Also compiled
+  into `androidTest`.
 - Guards: `NoHardcodedUiTextTest` (thin, in `:shared` and `:tv`, each on its own `src/main/kotlin`),
   `StringsCatalogTest` (`:shared` on its own file; `:tv` on the merged catalog), `CoreHasNoUiTextTest`,
   `ThemeLegibilityTest` (`:tv`).

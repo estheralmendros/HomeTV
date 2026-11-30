@@ -27,19 +27,31 @@ import org.videolan.libvlc.util.VLCVideoLayout
 
 /**
  * The video surface of the active engine, shared by the TV and mobile players; [controller] is read inside the block
- * keyed on [engine] (see below).
+ * keyed on [engine] (see below). [onSurface] reports `(engine, true)` each time the engine's view binds and
+ * `(engine, false)` when its group is disposed (the player's `onVideoSurface`, which feeds the first-frame watchdog).
  */
 @Composable
-fun VideoSurface(controller: PlayerController?, engine: PlaybackEngine?, keepScreenOn: Boolean, look: SubtitleLook, overlayClearance: Float) {
+fun VideoSurface(
+    controller: PlayerController?,
+    engine: PlaybackEngine?,
+    keepScreenOn: Boolean,
+    look: SubtitleLook,
+    overlayClearance: Float,
+    onSurface: (PlaybackEngine?, Boolean) -> Unit,
+) {
     val probe = LocalVideoSurfaceProbe.current
     // The controller is created lazily at the first attach and is not observable: it is read inside a block
     // keyed on the observable engine, so null → engine (and every engine switch) disposes the old view and
     // creates the right one with the controller that exists at that moment.
     key(engine) {
+        // FR-T5: the first-frame watchdog counts only while a video surface is bound (ExoPlayer renders nothing without one).
+        // Tagged with the engine: when `engine` changes, this group's dispose may run after the next group bound its surface.
+        DisposableEffect(Unit) { onDispose { onSurface(engine, false) } }
+        val bound = { onSurface(engine, true); probe(engine, controller) }
         when (engine) {
             null -> Box(Modifier.fillMaxSize().testTag("player_video")) // no controller yet
-            PlaybackEngine.EXO -> ExoSurface(controller as? ExoPlayerController, keepScreenOn, look, overlayClearance) { probe(engine, controller) }
-            PlaybackEngine.VLC -> VlcSurface(controller as? VlcPlayerController, keepScreenOn) { probe(engine, controller) }
+            PlaybackEngine.EXO -> ExoSurface(controller as? ExoPlayerController, keepScreenOn, look, overlayClearance, bound)
+            PlaybackEngine.VLC -> VlcSurface(controller as? VlcPlayerController, keepScreenOn, bound)
         }
     }
 }
