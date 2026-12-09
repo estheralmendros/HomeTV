@@ -37,7 +37,7 @@ Web notes, read on demand. Project overview, commands and shared conventions: th
     plan -> server-built confirmation -> PUT), `FolderBrowser`; `SessionsPage` ("Reproducciones": `useSessionsQuery` polls 3 s while mounted,
     "Detener" via `useAdminAction`; pure labels in `sessionRows`; table, cards below `PHONE_QUERY`).
 - `src/components/`: shared UI (`PosterCard`/`SummaryCard`/`WideCard`, `SeeAllCard` (the "Ver todo" card ending a Home row), `PosterGrid`, `LoadMoreFooter`, `Artwork`,
-  `StarRating` = `StarDisplay` + `StarInput` slider, `CastRow`, `WatchlistToggle`, `NavBar` + `MobileTabBar`).
+  `StarRating` = `StarDisplay` + `StarInput` slider, `CastRow` ("Reparto": a film's directors first, "Dirección"), `WatchlistToggle`, `NavBar` + `MobileTabBar`).
   `styles/tokens.test.ts` checks the `--color-rating` contrast; `NavBar.styles.test.ts` checks the CSS source.
 - `src/lib/`: `format` (es-ES dates and numbers, `formatActivityTime`, `formatClockTime`, `formatDecimal`), pure `stars`, `routerLocation`,
   `historyIndex`, `languages`, `chunkReload`, `RouteErrorBoundary`, `lazyRoute`, hooks (`useMediaQuery`,

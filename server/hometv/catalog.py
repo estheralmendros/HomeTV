@@ -27,6 +27,7 @@ from hometv.api.schemas import (
     AudioChoice,
     AudioTrack,
     CastMember,
+    Director,
     EpisodeDetail,
     EpisodeSummary,
     FilmDetail,
@@ -610,6 +611,23 @@ def _cast(session: Session, fk: Any, item_id: int, limit: int) -> list[CastMembe
     ]
 
 
+def _directors(session: Session, film_id: int) -> list[Director]:
+    rows = session.scalars(
+        select(m.Person)
+        .join(m.FilmDirector, m.FilmDirector.person_id == m.Person.id)
+        .where(m.FilmDirector.film_id == film_id)
+        .order_by(m.FilmDirector.order, m.FilmDirector.id)
+    )
+    return [
+        Director(
+            person_id=person.id,
+            name=person.name,
+            profile_image=image("profile", person.profile_path),
+        )
+        for person in rows
+    ]
+
+
 def not_found(kind: str, item_id: Any) -> ApiError:
     return ApiError(404, "not_found", f"{kind} {item_id} not found")
 
@@ -858,6 +876,7 @@ def film_detail(session: Session, profile_id: int, film_id: int, cast_limit: int
         backdrop=image("backdrop", film.backdrop_path),
         match_status=film.match_status,
         tmdb_id=film.tmdb_id,
+        directors=_directors(session, film.id),
         cast=_cast(session, m.CastCredit.film_id, film.id, cast_limit),
         media_files=film_media_files(session, film.id),
         progress=progress.get(film.id),

@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from sqlalchemy import event, func, select
+from sqlalchemy import delete, event, func, select
 
 from hometv.api.errors import ApiError
 from hometv.db import models as m
@@ -161,7 +161,7 @@ async def test_film_enrichment_stores_details_genres_cast_and_artwork(
     credits = _all(mdb, m.CastCredit, m.CastCredit.film_id == film.id)
     assert len(credits) == 15
     assert sorted(c.order for c in credits) == list(range(15))
-    assert _count(mdb, m.Person) == 15
+    assert _count(mdb, m.Person) == 16  # 15 cast + the director
     art = settings.artwork_dir
     for size in ("w342", "w780"):
         assert (art / size / "d5NXSklXo0qyIYkgV94XAgMIckC.jpg").read_bytes() == b"IMG"
@@ -228,11 +228,113 @@ async def test_cast_persons_are_loaded_and_inserted_in_batches(
     assert report.errors == []
     assert len([q for q in statements if q.startswith("select") and "from person" in q]) == 1
     assert len([q for q in statements if q.startswith("insert into person")]) == 1
-    assert _count(mdb, m.Person) == 15
+    assert _count(mdb, m.Person) == 16  # 15 cast + the director
     [person] = _all(mdb, m.Person, m.Person.tmdb_id == known["id"])
     assert person.name == known["name"]
     [film] = _all(mdb, m.Film)
     assert len(_all(mdb, m.CastCredit, m.CastCredit.film_id == film.id)) == 15
+    assert len(_all(mdb, m.FilmDirector, m.FilmDirector.film_id == film.id)) == 1
+
+
+def _directors(mdb, film_id: int) -> list[tuple[int, int]]:
+    """``(person tmdb_id, order)`` of a film's directors, by order."""
+    with mdb.read_session() as s:
+        rows = s.execute(
+            select(m.Person.tmdb_id, m.FilmDirector.order)
+            .join(m.Person, m.Person.id == m.FilmDirector.person_id)
+            .where(m.FilmDirector.film_id == film_id)
+            .order_by(m.FilmDirector.order)
+        )
+        return [(tmdb_id, order) for tmdb_id, order in rows]
+
+
+async def test_film_enrichment_stores_the_directors_of_the_crew(
+    mdb, media: MediaTree, settings, stub_probe, tmdb, client, artwork
+):
+    """Only ``job == "Director"`` crew entries, in TMDB crew order, one per person; a director who
+    also acts shares the cast member's person row."""
+    media.add("Dune (2021)/Dune (2021).mkv")
+    details = load("movie_438631.json")
+    crew = details["credits"]["crew"]
+    lead = min(details["credits"]["cast"], key=lambda c: c["order"])  # billed, so a cast person
+    crew.append({"id": lead["id"], "name": lead["name"], "job": "Director"})
+    crew.append({"id": 2000, "name": "Dune Director", "job": "Director"})  # listed twice
+    crew.append({"id": 2003, "name": "Writer", "job": "Screenplay"})
+    crew.append({"name": "No id", "job": "Director"})
+    tmdb.on_search("movie", "Dune", load("search_movie_dune.json")["results"])
+    tmdb.details("/movie/438631", details, "es-ES")
+    tmdb.details("/movie/438631", load("movie_438631_en.json"), "en-US")
+    await _scan(mdb, settings, stub_probe)
+
+    report = await _enrich(mdb, settings, client, artwork)
+
+    assert report.errors == []
+    [film] = _all(mdb, m.Film)
+    assert film.directors_fetched_at is not None
+    assert _directors(mdb, film.id) == [(2000, 0), (lead["id"], 1)]
+    [director] = _all(mdb, m.Person, m.Person.tmdb_id == 2000)
+    assert (director.name, director.profile_path) == ("Dune Director", "pdunedir.jpg")
+    assert _count(mdb, m.Person) == 16
+    assert _all(mdb, m.Person, m.Person.tmdb_id.in_([2001, 2003])) == []
+
+
+async def test_matched_films_without_directors_are_backfilled_once(
+    mdb, media: MediaTree, settings, stub_probe, tmdb, client, artwork
+):
+    """Films matched before directors were stored (``directors_fetched_at`` NULL) get their
+    directors on the next run, without being searched again or touching their other metadata."""
+    media.add("Dune (2021)/Dune (2021).mkv")
+    _dune_routes(tmdb)
+    await _scan(mdb, settings, stub_probe)
+    await _enrich(mdb, settings, client, artwork)
+    [film] = _all(mdb, m.Film)
+    with mdb.write_session() as s:
+        s.execute(delete(m.FilmDirector))
+        row = s.get(m.Film, film.id)
+        assert row is not None
+        row.directors_fetched_at = None
+        row.title = "Kept title"
+    searches = tmdb.search_movie.call_count
+    details = tmdb.router.routes  # every details route, both languages
+    calls = sum(r.call_count for r in details)
+
+    report = await _enrich(mdb, settings, client, artwork)
+
+    assert report.errors == []
+    assert tmdb.search_movie.call_count == searches
+    assert sum(r.call_count for r in details) > calls
+    [film] = _all(mdb, m.Film)
+    assert film.title == "Kept title"
+    assert film.directors_fetched_at is not None
+    assert _directors(mdb, film.id) == [(2000, 0)]
+    assert len(_all(mdb, m.CastCredit, m.CastCredit.film_id == film.id)) == 15
+
+    calls = sum(r.call_count for r in details)
+    await _enrich(mdb, settings, client, artwork)
+    assert sum(r.call_count for r in details) == calls  # stamped: never fetched again
+
+
+async def test_directors_backfill_stamps_a_film_gone_from_tmdb_and_retries_transient_errors(
+    mdb, settings, tmdb, client, artwork
+):
+    with mdb.write_session() as s:
+        enriched = {"metadata_updated_at": m.utcnow()}
+        gone = add_film(s, "Gone", tmdb_id=1, **enriched)
+        flaky = add_film(s, "Flaky", tmdb_id=2, **enriched)
+        add_film(s, "Never enriched", tmdb_id=3)  # no TMDB details written: not backfilled
+        gone_id, flaky_id = gone.id, flaky.id
+    tmdb.details("/movie/1", 404)
+    route = tmdb.details("/movie/2", 503)
+
+    report = await _enrich(mdb, settings, client, artwork)
+
+    assert report.errors == ["tmdb_unavailable: Flaky"]
+    with mdb.read_session() as s:
+        assert s.get(m.Film, gone_id).directors_fetched_at is not None
+        assert s.get(m.Film, flaky_id).directors_fetched_at is None
+    route.respond(json=load("movie_438631.json") | {"id": 2})
+    await _enrich(mdb, settings, client, artwork)
+    assert _directors(mdb, flaky_id) == [(2000, 0)]
 
 
 async def test_spirited_away_matches_via_fallback_language_search(

@@ -2,8 +2,10 @@ package com.hometv.tv.ui.detail
 
 import com.hometv.tv.R
 import com.hometv.tv.core.api.CastMember
+import com.hometv.tv.core.api.Director
 import com.hometv.tv.core.api.FilmDetail
 import com.hometv.tv.core.api.Genre
+import com.hometv.tv.core.api.Image
 import com.hometv.tv.core.api.MediaFile
 import com.hometv.tv.core.api.Progress
 import com.hometv.tv.core.api.VideoInfo
@@ -365,6 +367,29 @@ class FilmDetailViewModelTest {
 
     private fun withCast(vararg files: MediaFile, progress: Progress? = null, members: List<CastMember> = cast) {
         film = film.copy(media_files = files.toList(), progress = progress, cast = members)
+    }
+
+    @Test
+    fun `the cast row lists the directors first, then the cast, keyed by row position`() = runTest(main.dispatcher) {
+        film = film.copy(
+            media_files = listOf(F.file(1)),
+            directors = listOf(Director(40, "Denis Villeneuve", Image("s.jpg", "l.jpg")), Director(3, "Timothée Chalamet")),
+            cast = cast.take(2),
+        )
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(
+            listOf(
+                CastCardUi("director_40:0", 40, "Denis Villeneuve", character = null, director = true, image = Image("s.jpg", "l.jpg")),
+                CastCardUi("director_3:1", 3, "Timothée Chalamet", character = null, director = true, image = null),
+                CastCardUi("3:2", 3, "Timothée Chalamet", character = "Paul Atreides", director = false, image = null),
+                CastCardUi("4:3", 4, "Zendaya", character = "Chani", director = false, image = null),
+            ),
+            vm.content().cast,
+        )
+        vm.onCastSelected("director_40:0", 0, 40)
+        assertEquals(NavRequest.Person(40), vm.navigation.first())
+        assertEquals(CastFocus("director_40:0", 0), vm.content().castFocus)
     }
 
     @Test

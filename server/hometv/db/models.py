@@ -280,6 +280,9 @@ class Film(_ItemColumns, Base):
     release_date: Mapped[date | None]
     tagline: Mapped[str | None]
     runtime_minutes: Mapped[int | None] = mapped_column(Integer)
+    # When the TMDB directors were last written; NULL on a film whose details were written before
+    # directors were stored (the enricher backfills those).
+    directors_fetched_at: Mapped[datetime | None]
 
 
 class Show(_ItemColumns, Base):
@@ -401,6 +404,21 @@ class CastCredit(Base):
     film_id: Mapped[int | None] = _fk("film.id", nullable=True)
     show_id: Mapped[int | None] = _fk("show.id", nullable=True)
     character: Mapped[str | None]
+    order: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class FilmDirector(Base):
+    """One director of a film (TMDB ``credits.crew`` with ``job == "Director"``), in crew order."""
+
+    __tablename__ = "film_director"
+    __table_args__ = (
+        Index("ix_film_director_film_id_order", "film_id", "order"),
+        Index("ix_film_director_person_id", "person_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    film_id: Mapped[int] = _fk("film.id")
+    person_id: Mapped[int] = _fk("person.id")
     order: Mapped[int] = mapped_column(Integer, nullable=False)
 
 

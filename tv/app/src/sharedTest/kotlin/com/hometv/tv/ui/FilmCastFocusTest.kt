@@ -1,11 +1,16 @@
 package com.hometv.tv.ui
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hometv.tv.core.api.CastMember
+import com.hometv.tv.core.api.Director
 import com.hometv.tv.core.api.FilmDetail
 import com.hometv.tv.core.api.OtherRating
+import com.hometv.tv.core.api.PersonDetail
 import com.hometv.tv.core.api.ProfileRef
 import com.hometv.tv.core.api.Progress
 import com.hometv.tv.core.playback.F
@@ -22,10 +27,13 @@ import org.junit.runner.RunWith
 class FilmCastFocusTest : UiTestBase() {
     private val cast = (1L..12L).map { CastMember(person_id = it, name = "Actor $it", character = "Personaje $it") }
 
-    private fun openFilmDetail(cast: List<CastMember> = this.cast) {
+    private fun openFilmDetail(cast: List<CastMember> = this.cast, directors: List<Director> = emptyList()) {
         useLibrary()
         api.onFilm = { id ->
-            FilmDetail(id = id, title = "Film $id", year = 2021, runtime_minutes = 155, match_status = "matched", overview = "Una sinopsis.", media_files = listOf(F.file(1)), cast = cast)
+            FilmDetail(
+                id = id, title = "Film $id", year = 2021, runtime_minutes = 155, match_status = "matched", overview = "Una sinopsis.",
+                media_files = listOf(F.file(1)), directors = directors, cast = cast,
+            )
         }
         launch()
         press(Key.DirectionDown)
@@ -49,6 +57,29 @@ class FilmCastFocusTest : UiTestBase() {
         assertReachesBottomEdge("film_detail_page")
         press(Key.DirectionUp)
         assertFocused("rating_mine")
+    }
+
+    @Test
+    fun theDirectorIsTheFirstCastCardAndOpensTheirPersonScreen() {
+        api.onPerson = { id -> PersonDetail(person_id = id, name = "Denis Villeneuve", credits_complete = true) }
+        openFilmDetail(directors = listOf(Director(person_id = 40, name = "Denis Villeneuve")))
+        press(Key.DirectionDown, times = 2)
+        assertFocused("cast_director_40:0")
+        assertFullyVisible("cast_director_40:0")
+        for (line in listOf("Denis Villeneuve", "Dirección")) {
+            rule.onNode(hasText(line) and hasAnyAncestor(hasTestTag("cast_director_40:0")), useUnmergedTree = true).assertExists()
+        }
+        press(Key.DirectionRight)
+        assertFocused("cast_1:1")
+        press(Key.DirectionRight, times = 11)
+        assertFocused("cast_12:12")
+        assertFullyVisible("cast_12:12")
+        press(Key.DirectionLeft, times = 12)
+        assertFocused("cast_director_40:0")
+        press(Key.DirectionCenter)
+        assertTrue(api.calls.contains("GET /api/people/40"))
+        back()
+        assertFocused("cast_director_40:0")
     }
 
     /** How far the film detail page is scrolled, in px (0 = the header at the top). */

@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.13.0] - Released on 2026-12-09 by Esther Almendros Pérez
+
+### Added
+
+#### Server
+- Film directors: the server stores each film's directors from TMDB (crew with the job "Director") and `GET /api/films/{id}` returns them in a new `directors` list (person, name and photo, in TMDB order; not limited by the cast limit). Films matched before this version get their directors on the next enrichment run, with one TMDB request per film and no new search.
+
+#### Web app
+- The film details page shows the director first in the "Reparto" row, labelled "Dirección" and linked to their person page.
+
+#### TV app
+- The film details screen shows the director as the first card of the "Reparto" row, labelled "Dirección"; OK opens their person screen and Back returns to the card.
+
 ## [0.12.0] - Released on 2026-11-22 by Esther Almendros Pérez
 
 ### Added

@@ -332,6 +332,13 @@ export interface CastMember {
   profile_image: Image | null;
 }
 
+/** A film director (TMDB crew), shown first in "Reparto". */
+export interface Director {
+  person_id: number;
+  name: string;
+  profile_image: Image | null;
+}
+
 // GET /api/people/{person_id} (actor screen).
 export interface PersonFilmAppearance {
   kind: 'film';
@@ -382,6 +389,8 @@ export interface FilmDetail {
   backdrop: Image | null;
   match_status: MatchStatus;
   tmdb_id: number | null;
+  /** TMDB crew order; never limited by the server's cast limit. */
+  directors: Director[];
   cast: CastMember[];
   media_files: MediaFile[];
   progress: Progress | null;

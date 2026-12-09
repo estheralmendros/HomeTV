@@ -77,7 +77,7 @@ root `CLAUDE.md`.
   (`HomeTvColors`, `HomeTvDimens`), one package per screen:
   - `home` (Back -> exit dialog -> sign out), `settings` (admin force-VLC toggle, licences), `browse`
     (`PosterGridPane`, shared with Mi lista), `watchlist`, `activity`, `person`.
-  - `detail`: Film/Show detail with the shared `DetailRatings` and `DetailWatchlistToggle` (optimistic writes, rollback,
+  - `detail`: Film/Show detail (the film's "Reparto" row is `castCards`: directors first, "Dirección") with the shared `DetailRatings` and `DetailWatchlistToggle` (optimistic writes, rollback,
     a refetch while writing keeps the shown value).
   - `ratings`: `RatingEditor` (dialog state machine), `RatingDialog`, `StarRow`.
   - `player`: `PlayerViewModel` (the session state machine: engine choice and VLC fallback, remembered track choices,

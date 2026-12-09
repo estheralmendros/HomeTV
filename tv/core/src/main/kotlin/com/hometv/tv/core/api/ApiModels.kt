@@ -279,6 +279,14 @@ data class CastMember(
     val profile_image: Image? = null,
 )
 
+/** A film director (TMDB crew), shown first in the "Reparto" row. */
+@Serializable
+data class Director(
+    val person_id: Long,
+    val name: String,
+    val profile_image: Image? = null,
+)
+
 @Serializable
 data class FilmDetail(
     val id: Long,
@@ -295,6 +303,8 @@ data class FilmDetail(
     val backdrop: Image? = null,
     val match_status: String? = null,
     val tmdb_id: Long? = null,
+    /** TMDB crew order; never limited by the server's cast limit. */
+    val directors: List<Director> = emptyList(),
     val cast: List<CastMember> = emptyList(),
     val media_files: List<MediaFile> = emptyList(),
     val progress: Progress? = null,

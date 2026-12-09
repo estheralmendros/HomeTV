@@ -92,7 +92,7 @@ function FilmDetailView({ film }: { film: FilmDetail }) {
           />
         )}
       </DetailHero>
-      <CastRow cast={film.cast} />
+      <CastRow directors={film.directors} cast={film.cast} />
     </div>
   );
 }

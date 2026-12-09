@@ -39,6 +39,19 @@ describe('FilmDetailPage', () => {
     expect(document.title).toBe('Dune (2021) · HomeTV');
   });
 
+  it('the director comes first in Reparto, labelled Dirección and linked to their page', async () => {
+    serveFilm({ directors: [f.director()] });
+    renderFilm();
+    const cast = await screen.findByRole('region', { name: 'Reparto' });
+    const members = within(cast).getAllByRole('link');
+    expect(members.map((member) => member.getAttribute('aria-label'))).toEqual([
+      'Denis Villeneuve, Dirección',
+      'Timothée Chalamet, Paul Atreides',
+    ]);
+    expect(members[0]).toHaveAttribute('href', '/people/40');
+    expect(within(members[0]!).getByText('Dirección')).toBeInTheDocument();
+  });
+
   it('without progress: a single Reproducir with ?file= and no version picker', async () => {
     renderFilm();
     expect(await screen.findByRole('link', { name: 'Reproducir' })).toHaveAttribute('href', '/watch/film/12?file=91');

@@ -42,6 +42,41 @@ describe('CastRow', () => {
     expect(screen.getByRole('link', { name: 'Zendaya' })).toHaveAttribute('href', '/people/8');
   });
 
+  it('directors come first, in the given order, named "name, Dirección"', () => {
+    renderWithProviders(
+      <CastRow
+        directors={[f.director(), f.director({ person_id: 41, name: 'Co Director', profile_image: null })]}
+        cast={[f.castMember()]}
+      />,
+    );
+    const links = screen.getAllByRole('link');
+    expect(links.map((l) => l.getAttribute('aria-label'))).toEqual([
+      'Denis Villeneuve, Dirección',
+      'Co Director, Dirección',
+      'Timothée Chalamet, Paul Atreides',
+    ]);
+    expect(links[1]).toHaveAttribute('href', '/people/41');
+  });
+
+  it('a director who also acts appears twice: as director and in the cast', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderWithProviders(
+      <CastRow directors={[f.director({ person_id: 3, name: 'Timothée Chalamet' })]} cast={[f.castMember()]} />,
+    );
+    expect(screen.getByRole('link', { name: 'Timothée Chalamet, Dirección' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Timothée Chalamet, Paul Atreides' })).toBeInTheDocument();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it('shows the row with only directors and hides it with neither', () => {
+    const { unmount } = renderWithProviders(<CastRow directors={[f.director()]} cast={[]} />);
+    expect(screen.getByRole('region', { name: 'Reparto' })).toBeInTheDocument();
+    unmount();
+    renderWithProviders(<CastRow directors={[]} cast={[]} />);
+    expect(screen.queryByRole('region', { name: 'Reparto' })).not.toBeInTheDocument();
+  });
+
   it('Enter on the focused member navigates to the actor page', async () => {
     const { user } = renderWithProviders(<CastRow cast={[f.castMember()]} />, { path: '/films/12', route: '/films/12' });
     const link = screen.getByRole('link', { name: 'Timothée Chalamet, Paul Atreides' });

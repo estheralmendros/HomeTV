@@ -162,6 +162,22 @@
     "order": 0,
     "profile_path": null
    }
+  ],
+  "crew": [
+   {
+    "id": 2001,
+    "name": "Dune Composer",
+    "department": "Sound",
+    "job": "Original Music Composer",
+    "profile_path": null
+   },
+   {
+    "id": 2000,
+    "name": "Dune Director",
+    "department": "Directing",
+    "job": "Director",
+    "profile_path": "/pdunedir.jpg"
+   }
   ]
  }
 }

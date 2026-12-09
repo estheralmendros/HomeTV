@@ -2,6 +2,8 @@ package com.hometv.tv.ui.detail
 
 import com.hometv.tv.R
 import com.hometv.tv.core.api.CastMember
+import com.hometv.tv.core.api.FilmDetail
+import com.hometv.tv.core.api.Image
 import com.hometv.tv.core.util.Stars
 import com.hometv.tv.ui.common.ScreenError
 import com.hometv.tv.ui.text.UiText
@@ -34,6 +36,29 @@ data class CastFocus(val key: String, val index: Int)
 
 /** The cast row's item key and test-tag suffix ("3:0"): unique even when a person is credited twice. */
 fun castKey(member: CastMember, index: Int): String = "${member.person_id}:$index"
+
+/** A card of the "Reparto" row: a director ([director], "Dirección" under the name) or a cast member. */
+data class CastCardUi(
+    /** Row item key and test-tag suffix: [castKey] for the cast, "director_40:0" for a director. */
+    val key: String,
+    val personId: Long,
+    val name: String,
+    val character: String?,
+    val director: Boolean,
+    val image: Image?,
+)
+
+/** The film's directors first (TMDB crew order), then its cast; keys use the position in the whole row. */
+fun castCards(film: FilmDetail): List<CastCardUi> {
+    val directors = film.directors.mapIndexed { index, d ->
+        CastCardUi("director_${d.person_id}:$index", d.person_id, d.name, character = null, director = true, image = d.profile_image)
+    }
+    val cast = film.cast.mapIndexed { i, member ->
+        val index = directors.size + i
+        CastCardUi(castKey(member, index), member.person_id, member.name, member.character, director = false, image = member.profile_image)
+    }
+    return directors + cast
+}
 
 /**
  * A failed "Mi lista" write whose cause replaces the screen: 404

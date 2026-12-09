@@ -45,7 +45,9 @@ Python 3.12 uv project (FastAPI, SQLAlchemy 2 sync, Alembic, guessit). Package `
   when disabled or not on Linux, single-flight `sync()`, `status()`; injectable seams for backend, mountinfo, platform,
   clock and stat; `stop()` logs task failures, never re-raises).
 - `metadata/`: `tmdb.py` (`TmdbClient`: limiter, retries, language fallback, `person_details`), `matching.py` (pure
-  `choose_match`), `enrich.py` (`Enricher`; `merge_items` moves every per-profile row through `_merge_per_profile` with
+  `choose_match`), `enrich.py` (`Enricher`; `write_details` stores the cast and a film's directors (`film_director`,
+  crew `job == "Director"`) with one person upsert; each run backfills matched films with `metadata_updated_at` set and
+  `directors_fetched_at` NULL (one details fetch, no search; a TMDB 404 stamps them too); `merge_items` moves every per-profile row through `_merge_per_profile` with
   one keep rule per table; admin `match_item`/`resolve_unmatched`), `artwork.py` (`ArtworkCache`, lazy sizes).
 - `admin.py` (unmatched list with `files`/`files_total` per target, batched; `delete_unmatched` drops one entry
   only; `TmdbProxy`), `profiles.py` (PIN hashing,

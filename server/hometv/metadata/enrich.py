@@ -69,6 +69,13 @@ class _SeasonJob:
     season_number: int
 
 
+@dataclass(frozen=True)
+class _DirectorsJob:
+    film_id: int
+    tmdb_id: int
+    title: str
+
+
 class _Stop(Exception):
     """Enrichment must stop issuing TMDB requests (auth failure or open circuit)."""
 
@@ -92,7 +99,8 @@ def write_details(
     details: dict[str, Any],
     cast_limit: int,
 ) -> None:
-    """Store TMDB details on ``item`` (step 3), replacing genres and cast; mark it matched."""
+    """Store TMDB details on ``item`` (step 3), replacing genres, cast and a film's directors;
+    mark it matched."""
     if kind == "film":
         assert isinstance(item, m.Film)
         title = str_or_none(details.get("title")) or item.title
@@ -124,9 +132,7 @@ def write_details(
     item.match_status = "matched"
     item.metadata_updated_at = m.utcnow()
     _write_genres(session, kind, item.id, details.get("genres") or [])
-    _write_cast(
-        session, kind, item.id, (details.get("credits") or {}).get("cast") or [], cast_limit
-    )
+    _write_credits(session, kind, item, details.get("credits") or {}, cast_limit)
     owner = m.UnmatchedEntry.film_id if kind == "film" else m.UnmatchedEntry.show_id
     session.execute(delete(m.UnmatchedEntry).where(owner == item.id))
     session.flush()
@@ -151,60 +157,120 @@ def _write_genres(session: Session, kind: ItemKind, item_id: int, genres: list[A
             session.add(m.ShowGenre(show_id=item_id, genre_id=genre["id"]))
 
 
-def _write_cast(
-    session: Session, kind: ItemKind, item_id: int, cast: list[Any], cast_limit: int
-) -> None:
-    owner = m.CastCredit.film_id if kind == "film" else m.CastCredit.show_id
-    session.execute(delete(m.CastCredit).where(owner == item_id))
-    members = [c for c in cast if isinstance(c, dict) and isinstance(c.get("id"), int)]
+def _people(session: Session, members: list[dict[str, Any]]) -> dict[int, int]:
+    """TMDB person id -> ``person.id`` for TMDB credit entries, creating the missing persons.
+
+    One SELECT for every member and one multi-row INSERT for the new persons (never one statement
+    per member inside the write transaction); known persons get the entry's name and picture.
+    """
+    if not members:
+        return {}
+    known = {
+        p.tmdb_id: p
+        for p in session.scalars(
+            select(m.Person).where(m.Person.tmdb_id.in_({c["id"] for c in members}))
+        )
+    }
+    person_ids = {tmdb_id: p.id for tmdb_id, p in known.items()}
+    new_rows: dict[int, dict[str, Any]] = {}
+    for member in members:
+        profile_path = tmdb_file_name(member.get("profile_path"))
+        person = known.get(member["id"])
+        if person is None:
+            name = member.get("name") or ""
+            new_rows.setdefault(
+                member["id"], {"tmdb_id": member["id"], "name": name, "profile_path": profile_path}
+            )
+        else:
+            person.name = member.get("name") or person.name
+            person.profile_path = profile_path
+    if new_rows:
+        inserted = session.execute(
+            insert(m.Person)
+            .values(list(new_rows.values()))
+            .returning(m.Person.tmdb_id, m.Person.id)
+        )
+        person_ids.update({tmdb_id: pid for tmdb_id, pid in inserted})
+    return person_ids
+
+
+def _unique_by_person(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The first entry of each TMDB person, in the given order."""
+    seen: set[int] = set()
+    unique = []
+    for entry in entries:
+        if entry["id"] not in seen:
+            seen.add(entry["id"])
+            unique.append(entry)
+    return unique
+
+
+def _with_person_id(entries: list[Any]) -> list[dict[str, Any]]:
+    return [c for c in entries if isinstance(c, dict) and isinstance(c.get("id"), int)]
+
+
+def _directors_of(crew: list[Any]) -> list[dict[str, Any]]:
+    """``job == "Director"`` crew entries, in TMDB crew order, one per person."""
+    return _unique_by_person([c for c in _with_person_id(crew) if c.get("job") == "Director"])
+
+
+def _billed_cast(cast: list[Any], cast_limit: int) -> list[dict[str, Any]]:
+    """The first ``cast_limit`` members by billing order, one credit per person (TMDB can list a
+    person twice: the first by billing order wins)."""
+    members = _with_person_id(cast)
 
     def billing_order(member: dict[str, Any]) -> int:
         value = member.get("order")
         return value if isinstance(value, int) else 1_000_000
 
     members.sort(key=billing_order)
-    seen: set[int] = set()
-    unique = []  # one credit per person (TMDB can list a person twice): first by billing order
-    for member in members:
-        if member["id"] not in seen:
-            seen.add(member["id"])
-            unique.append(member)
-    billed = unique[:cast_limit]
-    # One SELECT for the whole cast and one multi-row INSERT for the new persons (never one
-    # statement per member inside the write transaction).
-    known = {
-        p.tmdb_id: p
-        for p in session.scalars(
-            select(m.Person).where(m.Person.tmdb_id.in_([c["id"] for c in billed]))
-        )
-    }
-    person_ids = {tmdb_id: p.id for tmdb_id, p in known.items()}
-    new_rows = []
-    for member in billed:
-        profile_path = tmdb_file_name(member.get("profile_path"))
-        person = known.get(member["id"])
-        if person is None:
-            name = member.get("name") or ""
-            new_rows.append({"tmdb_id": member["id"], "name": name, "profile_path": profile_path})
-        else:
-            person.name = member.get("name") or person.name
-            person.profile_path = profile_path
-    if new_rows:
-        inserted = session.execute(
-            insert(m.Person).values(new_rows).returning(m.Person.tmdb_id, m.Person.id)
-        )
-        person_ids.update({tmdb_id: pid for tmdb_id, pid in inserted})
+    return _unique_by_person(members)[:cast_limit]
+
+
+def _write_credits(
+    session: Session,
+    kind: ItemKind,
+    item: m.Film | m.Show,
+    credits: dict[str, Any],
+    cast_limit: int,
+) -> None:
+    """Replace the cast (and a film's directors) with one person upsert for both."""
+    billed = _billed_cast(credits.get("cast") or [], cast_limit)
+    directors = _directors_of(credits.get("crew") or []) if isinstance(item, m.Film) else []
+    person_ids = _people(session, billed + directors)
+    owner = m.CastCredit.film_id if kind == "film" else m.CastCredit.show_id
+    session.execute(delete(m.CastCredit).where(owner == item.id))
     for position, member in enumerate(billed):
         order = member.get("order") if isinstance(member.get("order"), int) else position
         session.add(
             m.CastCredit(
                 person_id=person_ids[member["id"]],
-                film_id=item_id if kind == "film" else None,
-                show_id=item_id if kind == "show" else None,
+                film_id=item.id if kind == "film" else None,
+                show_id=item.id if kind == "show" else None,
                 character=str_or_none(member.get("character")),
                 order=order,
             )
         )
+    if isinstance(item, m.Film):
+        _replace_directors(session, item, directors, person_ids)
+
+
+def _replace_directors(
+    session: Session, film: m.Film, directors: list[dict[str, Any]], person_ids: dict[int, int]
+) -> None:
+    session.execute(delete(m.FilmDirector).where(m.FilmDirector.film_id == film.id))
+    for order, director in enumerate(directors):
+        session.add(
+            m.FilmDirector(film_id=film.id, person_id=person_ids[director["id"]], order=order)
+        )
+    film.directors_fetched_at = m.utcnow()
+
+
+def write_directors(session: Session, film: m.Film, crew: list[Any]) -> None:
+    """Replace the film's directors with the ``crew`` ones and stamp ``directors_fetched_at``
+    (the backfill of films matched before directors were stored)."""
+    directors = _directors_of(crew)
+    _replace_directors(session, film, directors, _people(session, directors))
 
 
 def write_season(session: Session, season: m.Season, data: dict[str, Any] | None) -> None:
@@ -426,7 +492,8 @@ def _duplicate(session: Session, kind: ItemKind, item: m.Film | m.Show, tmdb_id:
 
 
 class Enricher:
-    """One enrichment run: pending films/shows, then seasons of matched shows to fetch."""
+    """One enrichment run: pending films/shows, then the directors of matched films that have
+    none fetched yet (matched before directors were stored), then seasons of matched shows."""
 
     def __init__(
         self,
@@ -457,6 +524,8 @@ class Enricher:
             return self.report
         items = await asyncio.to_thread(self._pending_items)
         await self._pool(items, self._enrich_item)
+        backfill = await asyncio.to_thread(self._films_without_directors)
+        await self._pool(backfill, self._backfill_directors)
         seasons = await asyncio.to_thread(self._pending_seasons, None)
         await self._pool(seasons, self._enrich_season)
         await asyncio.to_thread(self._save)
@@ -522,6 +591,25 @@ class Enricher:
                         )
                     )
         return snapshots
+
+    def _films_without_directors(self) -> list[_DirectorsJob]:
+        film = m.Film
+        with self.db.read_session() as session:
+            rows = session.execute(
+                select(film.id, film.tmdb_id, film.title)
+                .where(
+                    film.match_status == "matched",
+                    film.tmdb_id.is_not(None),
+                    film.metadata_updated_at.is_not(None),
+                    film.directors_fetched_at.is_(None),
+                )
+                .order_by(film.id)
+            )
+            return [
+                _DirectorsJob(film_id, tmdb_id, title)
+                for film_id, tmdb_id, title in rows
+                if tmdb_id is not None  # excluded by the query; narrows the type
+            ]
 
     def _pending_seasons(self, show_id: int | None) -> list[_SeasonJob]:
         with self.db.read_session() as session:
@@ -637,6 +725,37 @@ class Enricher:
                 return merge_items(session, snap.kind, item, survivor)
             write_details(session, snap.kind, item, details, self.settings.tmdb.cast_limit)
             return item.id
+
+    # -- directors backfill --
+
+    async def _backfill_directors(self, job: _DirectorsJob) -> None:
+        assert self.client is not None
+        try:
+            details = await self._call(self.client.movie_details, job.tmdb_id)
+        except TmdbUnavailable:
+            self.report.add_error(f"tmdb_unavailable: {job.title}")
+            return
+        except _Stop:
+            return
+        except TmdbError as exc:
+            logger.warning("tmdb_error: directors of %s: %s", job.title, exc)
+            return
+        await asyncio.to_thread(self._apply_directors, job, details)
+
+    def _apply_directors(self, job: _DirectorsJob, details: dict[str, Any] | None) -> None:
+        """Write the directors unless the film changed since the read; a film gone from TMDB is
+        stamped with none, so it is not asked for again."""
+        with self.db.write_session() as session:
+            film = session.get(m.Film, job.film_id)
+            if (
+                film is None
+                or film.match_status != "matched"
+                or film.tmdb_id != job.tmdb_id
+                or film.directors_fetched_at is not None
+            ):
+                return
+            crew = ((details or {}).get("credits") or {}).get("crew") or []
+            write_directors(session, film, crew)
 
     # -- seasons --
 

@@ -56,7 +56,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.hometv.tv.R
-import com.hometv.tv.core.api.CastMember
 import com.hometv.tv.ui.components.ActionButton
 import com.hometv.tv.ui.components.Artwork
 import com.hometv.tv.ui.components.ListDialog
@@ -221,7 +220,7 @@ private fun FilmContent(state: FilmDetailUiState.Content, vm: FilmDetailViewMode
                         state.unplayableMessage?.let { Text(it.resolve(), color = HomeTvColors.Error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp)) }
                     }
                 }
-                if (film.cast.isNotEmpty()) {
+                if (state.cast.isNotEmpty()) {
                     // The page already has the 48 dp horizontal safe margin: the title (and, below, the first card) start right on it.
                     SectionTitle(stringResource(R.string.detail_cast), startPadding = 0.dp)
                     // Focusable cards: Down from the ratings block enters the row at the first card
@@ -231,20 +230,19 @@ private fun FilmContent(state: FilmDetailUiState.Content, vm: FilmDetailViewMode
                     // focusRestorer redirects any focus entering the row (a requestFocus included) to its last focused
                     // card, else to the fallback; after Back from Person nothing is remembered, so the fallback is the
                     // remembered cast card itself.
-                    val restoreTarget = castRequesters[state.castFocus?.key ?: castKey(film.cast.first(), 0)]
+                    val restoreTarget = castRequesters[state.castFocus?.key ?: state.cast.first().key]
                     LazyRow(
                         state = castState,
                         modifier = Modifier.offset(x = -CAST_ROW_PADDING).focusRestorer(restoreTarget),
                         contentPadding = PaddingValues(horizontal = CAST_ROW_PADDING, vertical = 8.dp),
                         horizontalArrangement = RowSpacing,
                     ) {
-                        // Keyed by position too: TMDB can credit one person twice, and the server keeps both credits.
-                        itemsIndexed(film.cast, key = { index, member -> castKey(member, index) }) { index, member ->
-                            val key = castKey(member, index)
+                        // Keyed by position too: TMDB can credit one person twice (or a director also acts).
+                        itemsIndexed(state.cast, key = { _, card -> card.key }) { index, card ->
+                            val key = card.key
                             CastCard(
-                                member,
-                                key,
-                                onClick = { vm.onCastSelected(key, index, member.person_id) },
+                                card,
+                                onClick = { vm.onCastSelected(key, index, card.personId) },
                                 modifier = Modifier
                                     .focusRequester(castRequesters[key])
                                     .then(focusedCast.track(key))
@@ -267,21 +265,25 @@ private fun FilmContent(state: FilmDetailUiState.Content, vm: FilmDetailViewMode
     }
 }
 
-/** A cast member: focusable for D-pad browsing (focus ring + scale); OK opens the Person screen. */
+/**
+ * A director ("Dirección" under the name) or a cast member: focusable for D-pad browsing (focus ring + scale); OK
+ * opens the Person screen.
+ */
 @Composable
-fun CastCard(member: CastMember, key: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun CastCard(card: CastCardUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = modifier.width(CAST_CARD_WIDTH).testTag("cast_$key"),
+        modifier = modifier.width(CAST_CARD_WIDTH).testTag("cast_${card.key}"),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = HomeTvColors.SurfaceVariant),
         border = ClickableSurfaceDefaults.border(focusedBorder = HomeTvFocus.ring),
         scale = ClickableSurfaceDefaults.scale(focusedScale = HomeTvDimens.FOCUSED_SCALE),
     ) {
         Column(Modifier.padding(6.dp)) {
-            Artwork(member.profile_image?.small, null, Modifier.size(CAST_CARD_WIDTH - 12.dp).clip(CircleShape))
-            Text(member.name, style = MaterialTheme.typography.bodySmall, color = HomeTvColors.OnBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-            member.character?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = HomeTvColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Artwork(card.image?.small, null, Modifier.size(CAST_CARD_WIDTH - 12.dp).clip(CircleShape))
+            Text(card.name, style = MaterialTheme.typography.bodySmall, color = HomeTvColors.OnBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            val role = if (card.director) stringResource(R.string.detail_director) else card.character
+            role?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = HomeTvColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }

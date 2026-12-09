@@ -12,6 +12,7 @@ import type {
   BrowseResponse,
   CastMember,
   ClientCaps,
+  Director,
   EpisodeDetail,
   EpisodeSummary,
   FilmDetail,
@@ -368,6 +369,11 @@ export function episodeDetail(overrides: Partial<EpisodeDetail> = {}): EpisodeDe
   };
 }
 
+/** Person 40 "Denis Villeneuve", a film director. */
+export function director(overrides: Partial<Director> = {}): Director {
+  return { person_id: 40, name: 'Denis Villeneuve', profile_image: image('villeneuve', 'profile'), ...overrides };
+}
+
 export function castMember(overrides: Partial<CastMember> = {}): CastMember {
   return {
     person_id: 3,
@@ -420,6 +426,7 @@ export function filmDetail(overrides: Partial<FilmDetail> = {}): FilmDetail {
     backdrop: image('dune-backdrop', 'backdrop'),
     match_status: 'matched',
     tmdb_id: 438631,
+    directors: [],
     cast: [castMember()],
     media_files: [mediaFile()],
     progress: null,

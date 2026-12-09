@@ -58,6 +58,8 @@ sealed interface FilmDetailUiState {
         /** The button that should hold focus (initial: the first one). */
         val focus: ButtonId,
         val focusVersion: Int,
+        /** The "Reparto" row: directors first, then the cast ([castCards]). */
+        val cast: List<CastCardUi> = emptyList(),
         /** The cast card that opened the Person screen: it takes focus instead of [focus] on re-entry. */
         val castFocus: CastFocus? = null,
         /** "No se ha podido actualizar Mi lista." under the buttons after a failed write, until the next action. */
@@ -401,7 +403,8 @@ class FilmDetailViewModel(
         val buttons = buttons(f)
         // Kept only while the cast still has that card at that position (a refetch can change the cast);
         // a dropped card is forgotten, so a later refetch restoring the old cast does not bring it back.
-        castFocus = castFocus?.takeIf { c -> f.cast.getOrNull(c.index)?.let { castKey(it, c.index) } == c.key }
+        val cast = castCards(f)
+        castFocus = castFocus?.takeIf { c -> cast.getOrNull(c.index)?.key == c.key }
         val ratingsRow = ratingsBlock.row()
         _state.value = FilmDetailUiState.Content(
             film = f,
@@ -417,6 +420,7 @@ class FilmDetailViewModel(
                 else -> target?.takeIf { id -> buttons.any { it.id == id } } ?: buttons.first().id
             },
             focusVersion = focusVersion,
+            cast = cast,
             castFocus = castFocus,
             watchlistError = listToggle.error,
             ratingsRow = ratingsRow,

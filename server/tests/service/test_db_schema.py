@@ -23,6 +23,7 @@ EXPECTED_TABLES = {
     "episode",
     "person",
     "cast_credit",
+    "film_director",
     "genre",
     "film_genre",
     "show_genre",
@@ -56,7 +57,7 @@ def test_migration_creates_every_table(db):
 def test_migration_is_at_head_and_idempotent(db):
     run_migrations(db)
     with db.read_engine.connect() as conn:
-        assert MigrationContext.configure(conn).get_current_revision() == HEAD_REVISION == "0008"
+        assert MigrationContext.configure(conn).get_current_revision() == HEAD_REVISION == "0009"
 
 
 @pytest.mark.filterwarnings("ignore:.*expression-based index:UserWarning")

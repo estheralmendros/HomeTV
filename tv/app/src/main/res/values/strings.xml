@@ -133,6 +133,8 @@
     <string name="detail_unplayable">Esta película no se puede reproducir (no se ha podido leer el archivo)</string>
     <string name="detail_metadata_unavailable">Metadatos no disponibles</string>
     <string name="detail_cast">Reparto</string>
+    <!-- The line under a film director's name in the cast row (gender-neutral). -->
+    <string name="detail_director">Dirección</string>
     <string name="version_label_unknown">Desconocido</string>
     <string name="item_gone">Este título ya no está disponible.</string>
 

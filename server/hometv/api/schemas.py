@@ -807,6 +807,14 @@ class CastMember(BaseModel):
     profile_image: Image | None
 
 
+class Director(BaseModel):
+    """A film director (TMDB crew ``job == "Director"``); the clients show it first in the cast."""
+
+    person_id: int
+    name: str
+    profile_image: Image | None
+
+
 class PersonAppearance(BaseModel):
     """A catalog item of the actor screen; ``kind`` always equals ``item.type``."""
 
@@ -846,6 +854,7 @@ class FilmDetail(BaseModel):
     backdrop: Image | None
     match_status: str
     tmdb_id: int | None
+    directors: list[Director]  # TMDB crew order; never limited by ``cast_limit``
     cast: list[CastMember]
     media_files: list[MediaFile]
     progress: Progress | None

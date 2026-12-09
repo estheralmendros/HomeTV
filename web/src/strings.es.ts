@@ -514,6 +514,8 @@ export const S = {
     cast: 'Reparto',
     /** "Reparto" link name: "Timothée Chalamet, Paul Atreides" (actor, character). */
     castMemberLabel: (name: string, character: string) => `${name}, ${character}`,
+    /** "Reparto": the role line under a film director (gender-neutral). */
+    director: 'Dirección',
     fixMatch: 'Corregir identificación',
     notFound:
       'Esta película no está disponible. Puede que se haya eliminado o que su archivo esté en un disco desconectado.',

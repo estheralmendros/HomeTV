@@ -258,6 +258,14 @@ def _seed_detail(db):
                     person_id=person.id, film_id=film.id, character=character, order=1 - order
                 )
             )
+        # Two directors, inserted in reverse order to check ORDER BY director order.
+        for order, (name, path) in enumerate(
+            [("Denis Villeneuve", "dv.jpg"), ("Co Director", None)]
+        ):
+            person = m.Person(tmdb_id=200 + order, name=name, profile_path=path)
+            s.add(person)
+            s.flush()
+            s.add(m.FilmDirector(person_id=person.id, film_id=film.id, order=1 - order))
         hevc = probe_json(
             codec="hevc",
             width=3840,
@@ -353,6 +361,7 @@ async def test_film_detail_shape(client, db, user):
         "backdrop",
         "match_status",
         "tmdb_id",
+        "directors",
         "cast",
         "media_files",
         "progress",
@@ -374,6 +383,17 @@ async def test_film_detail_shape(client, db, user):
     )
     assert d["tmdb_id"] == 438631 and d["progress"] is None
     assert d["genres"] == [{"id": 12, "name": "Aventura"}, {"id": 878, "name": "Ciencia ficción"}]
+    assert d["directors"] == [
+        {"person_id": d["directors"][0]["person_id"], "name": "Co Director", "profile_image": None},
+        {
+            "person_id": d["directors"][1]["person_id"],
+            "name": "Denis Villeneuve",
+            "profile_image": {
+                "small": "/api/artwork/w185/dv.jpg",
+                "large": "/api/artwork/h632/dv.jpg",
+            },
+        },
+    ]
     assert d["cast"] == [
         {
             "person_id": d["cast"][0]["person_id"],
@@ -486,6 +506,7 @@ async def test_film_detail_cast_limit(client, db, user, app):
     app.state.settings.tmdb.cast_limit = 1
     d = (await client.get(f"/api/films/{film_id}", headers=user.headers)).json()
     assert [c["name"] for c in d["cast"]] == ["Zendaya"]
+    assert len(d["directors"]) == 2  # directors never count against the cast limit
 
 
 async def test_film_detail_404(client, user):
